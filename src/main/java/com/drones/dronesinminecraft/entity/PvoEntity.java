@@ -76,7 +76,7 @@ public class PvoEntity extends Entity {
 	private boolean leftBarrel;
 	private float health = MAX_HEALTH;
 	@Nullable
-	private RemoteControlledEntity target;
+	private Entity target;
 	private int scanCooldown;
 
 	public PvoEntity(EntityType<? extends PvoEntity> type, World world) {
@@ -149,7 +149,7 @@ public class PvoEntity extends Entity {
 		}
 		if (--this.scanCooldown <= 0) {
 			this.scanCooldown = 5;
-			RemoteControlledEntity best = this.findTarget(world);
+			Entity best = this.findTarget(world);
 			if (best != null) {
 				this.target = best;
 			}
@@ -195,17 +195,17 @@ public class PvoEntity extends Entity {
 		return aim;
 	}
 
-	private boolean isValidTarget(RemoteControlledEntity craft) {
-		if (craft.isRemoved() || !craft.isAlive() || craft.getEntityWorld() != this.getEntityWorld()) {
+	private boolean isValidTarget(Entity entity) {
+		if (!(entity instanceof AirTarget craft) || entity.isRemoved() || !entity.isAlive() || entity.getEntityWorld() != this.getEntityWorld()) {
 			return false;
 		}
-		// Parked or slowly settling crafts are not a threat: only piloted ones, or
-		// ones still flying fast after losing their pilot (e.g. a gliding Shahed).
-		if (!craft.isControlled() && (craft.isOnGround() || craft.getVelocity().lengthSquared() < 0.25)) {
+		// Parked crafts are not a threat (see AirTarget#isAirThreat): piloted ones, gliding / autonomous
+		// Shaheds, missiles and flying planes are.
+		if (!craft.isAirTargetIntact() || !craft.isAirThreat()) {
 			return false;
 		}
 		Vec3d pivot = this.getBarrelPivot();
-		Vec3d center = craft.getBoundingBox().getCenter();
+		Vec3d center = entity.getBoundingBox().getCenter();
 		return pivot.squaredDistanceTo(center) <= AUTO_RANGE * AUTO_RANGE && this.hasLineOfSight(pivot, center);
 	}
 
@@ -218,13 +218,13 @@ public class PvoEntity extends Entity {
 	}
 
 	@Nullable
-	private RemoteControlledEntity findTarget(ServerWorld world) {
+	private Entity findTarget(ServerWorld world) {
 		Box box = this.getBoundingBox().expand(AUTO_RANGE);
-		List<RemoteControlledEntity> candidates = world.getEntitiesByClass(RemoteControlledEntity.class, box, this::isValidTarget);
+		List<Entity> candidates = world.getOtherEntities(this, box, this::isValidTarget);
 		Vec3d pivot = this.getBarrelPivot();
-		// Shaheds first, then the nearest.
+		// Shahed-type (Shahed, Autonomous Shahed, Palianytsia) first, then planes, then drones; nearest within a class.
 		return candidates.stream()
-			.min(Comparator.<RemoteControlledEntity>comparingInt(craft -> craft instanceof ShahedEntity ? 0 : 1)
+			.min(Comparator.<Entity>comparingInt(craft -> ((AirTarget) craft).getAirTargetPriority())
 				.thenComparingDouble(craft -> craft.squaredDistanceTo(pivot)))
 			.orElse(null);
 	}

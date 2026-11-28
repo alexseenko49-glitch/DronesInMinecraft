@@ -90,6 +90,24 @@ public class ShahedEntity extends RemoteControlledEntity {
 		return 70.0F;
 	}
 
+	/** Speeds in blocks per tick (overridden by the faster Palianytsia). */
+	public double getCruiseSpeed() {
+		return CRUISE_SPEED;
+	}
+
+	public double getMaxSpeed() {
+		return MAX_SPEED;
+	}
+
+	public double getMinSpeed() {
+		return MIN_SPEED;
+	}
+
+	@Override
+	public int getAirTargetPriority() {
+		return PRIORITY_SHAHED;
+	}
+
 	@Override
 	protected boolean canBePickedUp() {
 		return !this.coasting;
@@ -102,12 +120,12 @@ public class ShahedEntity extends RemoteControlledEntity {
 		if (this.isOnGround() || this.getVelocity().lengthSquared() < 0.25) {
 			// launch: start slow, nose up, and accelerate to cruise speed
 			this.takeoffTicks = TAKEOFF_TICKS;
-			this.speed = MIN_SPEED * 0.8;
+			this.speed = this.getMinSpeed() * 0.8;
 			if (this.getPitch() > TAKEOFF_PITCH) {
 				this.setPitch(TAKEOFF_PITCH);
 			}
 		} else {
-			this.speed = Math.max(MIN_SPEED, this.getVelocity().length());
+			this.speed = Math.max(this.getMinSpeed(), this.getVelocity().length());
 		}
 	}
 
@@ -130,11 +148,11 @@ public class ShahedEntity extends RemoteControlledEntity {
 		Vec3d velocity = this.getVelocity();
 
 		if (controlled) {
-			double target = CRUISE_SPEED;
+			double target = this.getCruiseSpeed();
 			if (this.inputForward > 0.0F) {
-				target = MAX_SPEED;
+				target = this.getMaxSpeed();
 			} else if (this.inputForward < 0.0F) {
-				target = MIN_SPEED;
+				target = this.getMinSpeed();
 			}
 			this.speed += MathHelper.clamp(target - this.speed, -SPEED_CHANGE, SPEED_CHANGE);
 
@@ -195,7 +213,7 @@ public class ShahedEntity extends RemoteControlledEntity {
 		}
 	}
 
-	private void alignWithVelocity(Vec3d velocity) {
+	protected void alignWithVelocity(Vec3d velocity) {
 		if (velocity.lengthSquared() < 1.0E-4) {
 			return;
 		}

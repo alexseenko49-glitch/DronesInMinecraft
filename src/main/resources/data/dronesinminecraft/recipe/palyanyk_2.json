@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "IBI",
+    "BFB",
+    "IBI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "B": "minecraft:iron_block",
+    "F": "minecraft:blast_furnace"
+  },
+  "result": {
+    "id": "dronesinminecraft:palyanyk_2",
+    "count": 1
+  }
+}

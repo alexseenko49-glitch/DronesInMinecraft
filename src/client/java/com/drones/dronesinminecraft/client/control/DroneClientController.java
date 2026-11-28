@@ -1,11 +1,13 @@
 package com.drones.dronesinminecraft.client.control;
 
 import com.drones.dronesinminecraft.DronesInMinecraft;
+import com.drones.dronesinminecraft.entity.Palyanyk2Entity;
 import com.drones.dronesinminecraft.entity.PvoEntity;
 import com.drones.dronesinminecraft.entity.RemoteControlledEntity;
 import com.drones.dronesinminecraft.entity.ShahedEntity;
 import com.drones.dronesinminecraft.network.ControlStatePayload;
 import com.drones.dronesinminecraft.network.DroneInputPayload;
+import com.drones.dronesinminecraft.network.PlaneActionPayload;
 import com.drones.dronesinminecraft.network.PvoActionPayload;
 import com.drones.dronesinminecraft.network.StopControlPayload;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -40,6 +42,8 @@ public final class DroneClientController {
 	public static final HeavyLook SHAHED_LOOK = new HeavyLook(0.35F, 3.5F, 2.5F, 30.0F, 20.0F);
 	/** Turret: 0.4x mouse sensitivity, at most 4.5 deg yaw / 3 deg pitch per tick. */
 	public static final HeavyLook PVO_LOOK = new HeavyLook(0.4F, 4.5F, 3.0F, 30.0F, 20.0F);
+	/** Palyanyk-2 plane: a bit lighter than the Shahed. */
+	public static final HeavyLook PLANE_LOOK = new HeavyLook(0.5F, 5.0F, 3.5F, 30.0F, 20.0F);
 	/** Keyboard pitch control of the Shahed (Space / Shift), degrees per tick. */
 	private static final float SHAHED_KEY_PITCH = 2.0F;
 
@@ -92,6 +96,17 @@ public final class DroneClientController {
 	public static boolean isOnTurret() {
 		MinecraftClient client = MinecraftClient.getInstance();
 		return !isControlling() && client.player != null && client.player.getVehicle() instanceof PvoEntity;
+	}
+
+	/** True while the local player pilots a Palyanyk-2 plane (and is not flying a craft by remote). */
+	public static boolean isInPlane() {
+		MinecraftClient client = MinecraftClient.getInstance();
+		return !isControlling() && client.player != null && client.player.getVehicle() instanceof Palyanyk2Entity;
+	}
+
+	/** Called from the attack-key mixin while in the plane. */
+	public static void requestBomb() {
+		ClientPlayNetworking.send(new PlaneActionPayload(PlaneActionPayload.BOMB));
 	}
 
 	/**
@@ -165,6 +180,15 @@ public final class DroneClientController {
 			return;
 		}
 		PVO_LOOK.reset();
+		if (!isControlling() && client.player != null && client.player.getVehicle() instanceof Palyanyk2Entity) {
+			if (exitKey.wasPressed()) {
+				while (exitKey.wasPressed()) {
+				}
+				ClientPlayNetworking.send(new PlaneActionPayload(PlaneActionPayload.EXIT));
+			}
+			return;
+		}
+		PLANE_LOOK.reset();
 		if (!isControlling()) {
 			// swallow presses made while not flying
 			while (exitKey.wasPressed()) {

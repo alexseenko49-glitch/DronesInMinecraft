@@ -2,6 +2,7 @@ package com.drones.dronesinminecraft.client.mixin;
 
 import com.drones.dronesinminecraft.client.control.DroneClientController;
 import com.drones.dronesinminecraft.client.control.HeavyLook;
+import com.drones.dronesinminecraft.entity.Palyanyk2Entity;
 import com.drones.dronesinminecraft.entity.PvoEntity;
 import com.drones.dronesinminecraft.entity.RemoteControlledEntity;
 import com.drones.dronesinminecraft.entity.ShahedEntity;
@@ -18,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Mouse look rotates the piloted craft instead of the player. Shahed and turret turning is "heavy":
- * reduced sensitivity and a maximum turn rate (see {@link HeavyLook}).
+ * reduced sensitivity and a maximum turn rate (see {@link HeavyLook}); so is steering the Palyanyk-2 plane.
  * {@code updateMouse} runs every frame (also without mouse movement), so the backlog drains smoothly.
  */
 @Mixin(Mouse.class)
@@ -49,6 +50,15 @@ public abstract class MouseMixin {
 			} else if (craft != null) {
 				craft.rotateLocally((float) dx * DEGREES_PER_UNIT, (float) dy * DEGREES_PER_UNIT);
 			}
+			return;
+		}
+		if (player.getVehicle() instanceof Palyanyk2Entity) {
+			HeavyLook look = DroneClientController.PLANE_LOOK;
+			look.update((float) dx * DEGREES_PER_UNIT, (float) dy * DEGREES_PER_UNIT, this.dronesinminecraft$frameTime);
+			// the plane follows the pilot's look: keep it inside the plane's pitch range
+			float pitch = player.getPitch();
+			float pitchStep = MathHelper.clamp(pitch + look.pitchStep, Palyanyk2Entity.MIN_PITCH, Palyanyk2Entity.MAX_PITCH) - pitch;
+			original.call(player, (double) (look.yawStep / DEGREES_PER_UNIT), (double) (pitchStep / DEGREES_PER_UNIT));
 			return;
 		}
 		if (player.getVehicle() instanceof PvoEntity) {

@@ -4,9 +4,11 @@ import com.drones.dronesinminecraft.control.DroneControlManager;
 import com.drones.dronesinminecraft.entity.RemoteControlledEntity;
 import com.drones.dronesinminecraft.entity.ShahedEntity;
 import com.drones.dronesinminecraft.registry.ModComponents;
+import com.drones.dronesinminecraft.registry.ModEntities;
 import com.drones.dronesinminecraft.registry.ModItems;
 import net.minecraft.component.type.TooltipDisplayComponent;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.Item;
@@ -29,7 +31,7 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>Right-click a drone / Shahed: link (handled in {@link RemoteControlledEntity#interact}).</li>
  *   <li>Right-click in the air: fly the linked craft, or launch one from the inventory
- *       (the craft item in the other hand, else a drone, else a Shahed).</li>
+ *       (the craft item in the other hand, else a drone, else a Shahed, else a Palianytsia).</li>
  * </ul>
  */
 public class DroneRemoteItem extends Item {
@@ -55,7 +57,7 @@ public class DroneRemoteItem extends Item {
 		UUID linked = remote.get(ModComponents.LINKED_DRONE);
 		if (linked != null) {
 			Entity entity = serverWorld.getEntity(linked);
-			if (entity instanceof RemoteControlledEntity craft && craft.isAlive()) {
+			if (entity instanceof RemoteControlledEntity craft && craft.isAlive() && craft.canBeRemoteControlled()) {
 				double range = craft.getMaxControlRange();
 				if (player.squaredDistanceTo(craft) > range * range) {
 					player.sendMessage(Text.translatable("message.dronesinminecraft.out_of_range", (int) range), true);
@@ -65,27 +67,25 @@ public class DroneRemoteItem extends Item {
 			}
 		}
 
-		// 2) Launch a craft carried in the inventory: the one in the other hand if it is a drone / Shahed,
-		//    otherwise a drone if there is one, otherwise a Shahed. Creative mode without any: a drone.
+		// 2) Launch a craft carried in the inventory. Priority: the craft item in the other hand
+		//    (drone, Shahed or Palianytsia), otherwise the first found of drone > Shahed > Palianytsia.
+		//    Creative mode without any: a drone. (Autonomous Shaheds are never launched by the remote.)
 		PlayerInventory inventory = player.getInventory();
 		boolean creative = player.getAbilities().creativeMode;
 		ItemStack other = player.getStackInHand(hand == Hand.MAIN_HAND ? Hand.OFF_HAND : Hand.MAIN_HAND);
 		ItemStack source = null;
-		Item kind;
-		if (other.isOf(ModItems.DRONE) || other.isOf(ModItems.SHAHED)) {
+		Item kind = ModItems.DRONE;
+		if (other.isOf(ModItems.DRONE) || other.isOf(ModItems.SHAHED) || other.isOf(ModItems.PALIANYTSIA)) {
 			source = other;
 			kind = other.getItem();
 		} else {
-			int slot = findSlot(inventory, ModItems.DRONE);
-			kind = ModItems.DRONE;
-			if (slot < 0) {
-				slot = findSlot(inventory, ModItems.SHAHED);
+			for (Item candidate : new Item[]{ModItems.DRONE, ModItems.SHAHED, ModItems.PALIANYTSIA}) {
+				int slot = findSlot(inventory, candidate);
 				if (slot >= 0) {
-					kind = ModItems.SHAHED;
+					source = inventory.getStack(slot);
+					kind = candidate;
+					break;
 				}
-			}
-			if (slot >= 0) {
-				source = inventory.getStack(slot);
 			}
 		}
 		if (source == null && !creative) {
@@ -93,7 +93,14 @@ public class DroneRemoteItem extends Item {
 			return ActionResult.FAIL;
 		}
 
-		RemoteControlledEntity craft = kind == ModItems.SHAHED ? launchShahed(serverWorld, player) : launchDrone(serverWorld, player);
+		RemoteControlledEntity craft;
+		if (kind == ModItems.SHAHED) {
+			craft = launchShahed(serverWorld, player, ModEntities.SHAHED);
+		} else if (kind == ModItems.PALIANYTSIA) {
+			craft = launchShahed(serverWorld, player, ModEntities.PALIANYTSIA);
+		} else {
+			craft = launchDrone(serverWorld, player);
+		}
 		if (craft == null) {
 			player.sendMessage(Text.translatable("message.dronesinminecraft.no_room"), true);
 			return ActionResult.FAIL;
@@ -113,12 +120,12 @@ public class DroneRemoteItem extends Item {
 	}
 
 	/** The Shahed is big: try a few spots in front of the player, from far/high to near/low. */
-	private static RemoteControlledEntity launchShahed(ServerWorld world, ServerPlayerEntity player) {
+	private static RemoteControlledEntity launchShahed(ServerWorld world, ServerPlayerEntity player, EntityType<? extends ShahedEntity> type) {
 		Vec3d look = Vec3d.fromPolar(0.0F, player.getYaw());
 		double[][] offsets = {{2.5, 0.0}, {2.5, -0.8}, {2.0, 0.6}, {3.5, -1.2}};
 		for (double[] offset : offsets) {
 			Vec3d pos = player.getEyePos().add(look.multiply(offset[0])).add(0.0, offset[1] - 0.4, 0.0);
-			ShahedEntity shahed = ShahedItem.spawnShahed(world, pos, player.getYaw());
+			ShahedEntity shahed = ShahedItem.spawn(world, type, pos, player.getYaw());
 			if (shahed != null) {
 				return shahed;
 			}

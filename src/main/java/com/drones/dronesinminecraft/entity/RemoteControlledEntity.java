@@ -49,7 +49,7 @@ import java.util.UUID;
  * position through the normal entity tracker and interpolate it. Only the rotation is predicted on the
  * pilot's client so mouse look feels instant.
  */
-public abstract class RemoteControlledEntity extends Entity {
+public abstract class RemoteControlledEntity extends Entity implements AirTarget {
 	private static final TrackedData<Boolean> CONTROLLED = DataTracker.registerData(RemoteControlledEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
 
 	/** Explosion protection after spawning / taking off: 3 seconds. */
@@ -104,6 +104,16 @@ public abstract class RemoteControlledEntity extends Entity {
 	/** Explosion power when destroyed by air defence. */
 	protected float getShotDownExplosionPower() {
 		return this.getExplosionPower();
+	}
+
+	/** Source type of the vanilla explosion (TNT = breaks blocks). */
+	protected World.ExplosionSourceType getExplosionSourceType(boolean shotDown) {
+		return World.ExplosionSourceType.TNT;
+	}
+
+	/** Whether the Drone Remote may link to / fly this craft (false for autonomous munitions). */
+	public boolean canBeRemoteControlled() {
+		return true;
 	}
 
 	/** Translation key of the action-bar message shown when control starts (gets the exit key as %s). */
@@ -291,12 +301,36 @@ public abstract class RemoteControlledEntity extends Entity {
 		Vec3d center = new Vec3d(this.getX(), this.getBodyY(0.5), this.getZ());
 		this.discard();
 		world.createExplosion(this, center.x, center.y, center.z,
-			shotDown ? this.getShotDownExplosionPower() : this.getExplosionPower(), World.ExplosionSourceType.TNT);
+			shotDown ? this.getShotDownExplosionPower() : this.getExplosionPower(), this.getExplosionSourceType(shotDown));
 		this.afterExplosion(world, center, shotDown);
 	}
 
 	public boolean hasExploded() {
 		return this.exploded;
+	}
+
+	// ------------------------------------------------------------------ air defence
+
+	@Override
+	public boolean isAirThreat() {
+		// Parked or slowly settling crafts are not a threat: only piloted ones, or
+		// ones still flying fast without a pilot (a gliding / autonomous Shahed...).
+		return this.isControlled() || (!this.isOnGround() && this.getVelocity().lengthSquared() >= 0.25);
+	}
+
+	@Override
+	public boolean isAirTargetIntact() {
+		return this.isAlive() && !this.exploded;
+	}
+
+	@Override
+	public int getAirTargetPriority() {
+		return PRIORITY_DRONE;
+	}
+
+	@Override
+	public void onFlakHit(ServerWorld world, PvoShellEntity shell) {
+		this.shootDown(world);
 	}
 
 	@Override
@@ -349,7 +383,7 @@ public abstract class RemoteControlledEntity extends Entity {
 	public ActionResult interact(PlayerEntity player, Hand hand) {
 		ItemStack stack = player.getStackInHand(hand);
 
-		if (stack.isOf(ModItems.DRONE_REMOTE)) {
+		if (stack.isOf(ModItems.DRONE_REMOTE) && this.canBeRemoteControlled()) {
 			if (!this.getEntityWorld().isClient()) {
 				stack.set(ModComponents.LINKED_DRONE, this.getUuid());
 				player.sendMessage(Text.translatable("message.dronesinminecraft.linked", this.getDisplayName()), true);

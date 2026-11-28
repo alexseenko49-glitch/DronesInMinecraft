@@ -57,10 +57,10 @@ public class PvoShellEntity extends ProjectileEntity {
 			HitResult hit = ProjectileUtil.getCollision(this, this::canHit, RaycastContext.ShapeType.COLLIDER);
 			Vec3d end = hit.getType() == HitResult.Type.MISS ? position.add(velocity) : hit.getPos();
 
-			RemoteControlledEntity craft = this.findCraftNear(serverWorld, position, end);
+			Entity craft = this.findCraftNear(serverWorld, position, end);
 			if (craft != null) {
 				this.setPosition(end);
-				craft.shootDown(serverWorld);
+				((AirTarget) craft).onFlakHit(serverWorld, this);
 				this.puff(serverWorld, this.getEntityPos());
 				this.discard();
 				return;
@@ -99,13 +99,13 @@ public class PvoShellEntity extends ProjectileEntity {
 	}
 
 	@Nullable
-	private RemoteControlledEntity findCraftNear(ServerWorld world, Vec3d start, Vec3d end) {
-		Box search = new Box(start, end).expand(PROXIMITY_FUSE + 2.0);
-		List<RemoteControlledEntity> crafts = world.getEntitiesByClass(RemoteControlledEntity.class, search,
-			craft -> craft.isAlive() && !craft.hasExploded());
-		RemoteControlledEntity best = null;
+	private Entity findCraftNear(ServerWorld world, Vec3d start, Vec3d end) {
+		Box search = new Box(start, end).expand(PROXIMITY_FUSE + 3.0);
+		List<Entity> crafts = world.getOtherEntities(this, search,
+			entity -> entity instanceof AirTarget target && target.isAirTargetIntact() && !this.isOwnerOrMount(entity));
+		Entity best = null;
 		double bestDistance = Double.MAX_VALUE;
-		for (RemoteControlledEntity craft : crafts) {
+		for (Entity craft : crafts) {
 			Box box = craft.getBoundingBox().expand(PROXIMITY_FUSE);
 			if (box.contains(start)) {
 				return craft;
@@ -120,6 +120,11 @@ public class PvoShellEntity extends ProjectileEntity {
 			}
 		}
 		return best;
+	}
+
+	private boolean isOwnerOrMount(Entity entity) {
+		Entity owner = this.getOwner();
+		return owner != null && (entity == owner || owner.isConnectedThroughVehicle(entity));
 	}
 
 	@Override
@@ -140,8 +145,8 @@ public class PvoShellEntity extends ProjectileEntity {
 			return;
 		}
 		Entity entity = hit.getEntity();
-		if (entity instanceof RemoteControlledEntity craft) {
-			craft.shootDown(world);
+		if (entity instanceof AirTarget craft) {
+			craft.onFlakHit(world, this);
 		} else {
 			Entity owner = this.getOwner();
 			entity.damage(world, this.getDamageSources().thrown(this, owner), DAMAGE);

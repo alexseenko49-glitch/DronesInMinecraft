@@ -1,0 +1,14 @@
+{
+  "item.dronesinminecraft.autonomous_shahed": "Autonomous Shahed",
+  "entity.dronesinminecraft.autonomous_shahed": "Autonomous Shahed",
+  "item.dronesinminecraft.palyanyk_2": "Palyanyk-2",
+  "entity.dronesinminecraft.palyanyk_2": "Palyanyk-2",
+  "item.dronesinminecraft.palyanyk_bomb": "Palyanyk Bomb",
+  "entity.dronesinminecraft.palyanyk_bomb": "Palyanyk Bomb",
+  "item.dronesinminecraft.palianytsia": "Palianytsia",
+  "entity.dronesinminecraft.palianytsia": "Palianytsia",
+  "message.dronesinminecraft.control_start_palianytsia": "Flying the Palianytsia. %s to exit, attack to detonate, W/S speed, Space/Shift climb/dive",
+  "message.dronesinminecraft.plane_mounted": "Palyanyk-2 boarded. Fly with W/S/A/D, attack to drop a bomb, %s to exit",
+  "message.dronesinminecraft.plane_hud": "Speed %s b/s | Throttle %s%% | Health %s | Bombs %s",
+  "message.dronesinminecraft.no_bombs": "No bombs in inventory"
+}

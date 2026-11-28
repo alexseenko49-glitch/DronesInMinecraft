@@ -11,16 +11,24 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.RotationAxis;
 
-public class ShahedEntityRenderer extends EntityRenderer<ShahedEntity, ShahedEntityRenderState> {
+/** Renders the Shahed and (with its own texture) the Autonomous Shahed, which shares the airframe. */
+public class ShahedEntityRenderer<T extends ShahedEntity> extends EntityRenderer<T, ShahedEntityRenderState> {
 	public static final Identifier TEXTURE = Identifier.of(DronesInMinecraft.MOD_ID, "textures/entity/shahed.png");
+	public static final Identifier AUTONOMOUS_TEXTURE = Identifier.of(DronesInMinecraft.MOD_ID, "textures/entity/autonomous_shahed.png");
 	/** 34 px model * 1.2 / 16 = ~2.5 blocks. */
 	private static final float SCALE = 1.2F;
 	private static final float PROPELLER_SPEED = 2.2F;
 
 	private final ShahedEntityModel model;
+	private final Identifier texture;
 
 	public ShahedEntityRenderer(EntityRendererFactory.Context context) {
+		this(context, TEXTURE);
+	}
+
+	public ShahedEntityRenderer(EntityRendererFactory.Context context, Identifier texture) {
 		super(context);
+		this.texture = texture;
 		this.model = new ShahedEntityModel(context.getPart(ShahedEntityModel.LAYER));
 		this.shadowRadius = 1.0F;
 	}
@@ -31,11 +39,11 @@ public class ShahedEntityRenderer extends EntityRenderer<ShahedEntity, ShahedEnt
 	}
 
 	@Override
-	public void updateRenderState(ShahedEntity entity, ShahedEntityRenderState state, float tickProgress) {
+	public void updateRenderState(T entity, ShahedEntityRenderState state, float tickProgress) {
 		super.updateRenderState(entity, state, tickProgress);
 		state.yaw = entity.getLerpedYaw(tickProgress);
 		state.pitch = entity.getLerpedPitch(tickProgress);
-		state.flying = entity.isControlled() || !entity.isOnGround();
+		state.flying = entity.isControlled() || entity.isFlying() || !entity.isOnGround();
 		state.propellerAngle = state.flying ? (state.age * PROPELLER_SPEED) % ((float) Math.PI * 2.0F) : 0.0F;
 	}
 
@@ -49,7 +57,7 @@ public class ShahedEntityRenderer extends EntityRenderer<ShahedEntity, ShahedEnt
 		matrices.scale(SCALE, SCALE, SCALE);
 		matrices.scale(-1.0F, -1.0F, 1.0F);
 		matrices.translate(0.0F, -1.5F, 0.0F); // model y = 24 (fuselage axis) -> pivot
-		queue.submitModel(this.model, state, matrices, this.model.getLayer(TEXTURE), state.light, OverlayTexture.DEFAULT_UV,
+		queue.submitModel(this.model, state, matrices, this.model.getLayer(this.texture), state.light, OverlayTexture.DEFAULT_UV,
 			state.outlineColor, null);
 		matrices.pop();
 		super.render(state, matrices, queue, cameraState);

@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    "dronesinminecraft:shahed",
+    "minecraft:compass",
+    "minecraft:redstone_block"
+  ],
+  "result": {
+    "id": "dronesinminecraft:autonomous_shahed",
+    "count": 1
+  }
+}

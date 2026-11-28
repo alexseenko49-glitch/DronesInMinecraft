@@ -1,0 +1,14 @@
+{
+  "item.dronesinminecraft.autonomous_shahed": "Автономный Шахед",
+  "entity.dronesinminecraft.autonomous_shahed": "Автономный Шахед",
+  "item.dronesinminecraft.palyanyk_2": "Паляник-2",
+  "entity.dronesinminecraft.palyanyk_2": "Паляник-2",
+  "item.dronesinminecraft.palyanyk_bomb": "Бомба Паляника",
+  "entity.dronesinminecraft.palyanyk_bomb": "Бомба Паляника",
+  "item.dronesinminecraft.palianytsia": "Паляниця",
+  "entity.dronesinminecraft.palianytsia": "Паляниця",
+  "message.dronesinminecraft.control_start_palianytsia": "Управление Паляницей. %s для выхода, атака для детонации, W/S скорость, Пробел/Shift набор высоты/пикирование",
+  "message.dronesinminecraft.plane_mounted": "Вы в Паляник-2. Управление W/S/A/D, атака сбрасывает бомбу, %s для выхода",
+  "message.dronesinminecraft.plane_hud": "Скорость %s бл/с | Тяга %s%% | Прочность %s | Бомбы %s",
+  "message.dronesinminecraft.no_bombs": "В инвентаре нет бомб"
+}
