@@ -48,6 +48,22 @@ for p in sorted(glob.glob(os.path.join(ASSETS, "models", "**", "*.json"), recurs
                 errors.append("%s: element %s out of bounds" % (p, e.get("name")))
     print("ok model", os.path.relpath(p, ROOT))
 
+for p in sorted(glob.glob(os.path.join(ASSETS, "blockstates", "*.json"))):
+    with open(p, encoding="utf-8") as f:
+        d = json.load(f)
+    for key, var in d.get("variants", {}).items():
+        for m in (var if isinstance(var, list) else [var]):
+            ref = m["model"]
+            if ref.startswith(NS + ":") and not os.path.isfile(model_path(ref)):
+                errors.append("%s: variant %s model %s missing" % (p, key, ref))
+    print("ok state", os.path.relpath(p, ROOT))
+
+for p in sorted(glob.glob(os.path.join(ASSETS, "models", "**", "*.json"), recursive=True)):
+    with open(p, encoding="utf-8") as f:
+        par = json.load(f).get("parent", "")
+    if par.startswith(NS + ":") and not os.path.isfile(model_path(par)):
+        errors.append("%s: parent %s missing" % (p, par))
+
 for p in sorted(glob.glob(os.path.join(ASSETS, "items", "*.json"))):
     with open(p, encoding="utf-8") as f:
         d = json.load(f)
@@ -66,7 +82,24 @@ expect = {
     "textures/entity/pvo_shell.png": (16, 16),
     "textures/item/shahed.png": (16, 16),
     "textures/item/pvo.png": (16, 16),
+    "textures/entity/autonomous_shahed.png": (128, 128),
+    "textures/entity/palyanyk_2.png": (256, 256),
+    "textures/entity/palyanyk_bomb.png": (32, 32),
+    "textures/entity/palianytsia.png": (128, 64),
+    "textures/entity/radar_screen.png": (128, 64),
+    "textures/block/radar_base.png": (16, 16),
+    "textures/block/radar_mast.png": (16, 16),
+    "textures/block/radar_dish.png": (16, 16),
 }
+for _n in ("autonomous_shahed", "linker_tablet", "radar_screen", "palyanyk_2",
+           "palyanyk_bomb", "palianytsia"):
+    expect["textures/item/%s.png" % _n] = (16, 16)
+for _n in ("autonomous_shahed", "linker_tablet", "radar_screen", "palyanyk_2",
+           "palyanyk_bomb", "palianytsia", "radar"):
+    if not os.path.isfile(os.path.join(ASSETS, "items", _n + ".json")):
+        errors.append("missing items/%s.json" % _n)
+if not os.path.isfile(os.path.join(ASSETS, "blockstates", "radar.json")):
+    errors.append("missing blockstates/radar.json")
 
 # box-UV areas that must be fully opaque (everything else should be transparent)
 def box_area(u, v, w, h, d):
@@ -82,7 +115,19 @@ PAINTED = {
         box_area(0, 0, 22, 4, 22) + box_area(0, 26, 14, 8, 14) + box_area(60, 26, 2, 2, 16)
         + box_area(96, 0, 8, 6, 1) + box_area(96, 8, 1, 6, 1)),
     "textures/entity/pvo_shell.png": box_area(0, 0, 2, 2, 4),
+    "textures/entity/palyanyk_2.png": (
+        box_area(0, 0, 8, 8, 96) + box_area(0, 104, 6, 6, 8) + box_area(32, 104, 6, 4, 14)
+        + box_area(0, 124, 48, 2, 14) + box_area(0, 142, 20, 1, 8) + box_area(60, 142, 1, 12, 10)
+        + box_area(128, 124, 2, 2, 2) + [(140, 124, 2, 14), (144, 124, 28, 1)]
+        + box_area(128, 142, 2, 3, 3) + box_area(140, 142, 1, 4, 1)),
+    "textures/entity/palyanyk_bomb.png": box_area(0, 0, 3, 3, 6) + box_area(0, 10, 5, 5, 1),
+    "textures/entity/palianytsia.png": (
+        box_area(0, 0, 4, 4, 40) + box_area(0, 44, 2, 2, 4) + box_area(0, 52, 16, 1, 6)
+        + box_area(92, 0, 1, 8, 6) + box_area(92, 16, 12, 1, 5) + box_area(92, 24, 2, 2, 2)),
+    "textures/entity/radar_screen.png": (
+        box_area(0, 0, 40, 32, 4) + box_area(92, 0, 4, 8, 4) + box_area(0, 38, 16, 2, 8)),
 }
+PAINTED["textures/entity/autonomous_shahed.png"] = PAINTED["textures/entity/shahed.png"]
 for rel, size in expect.items():
     p = os.path.join(ASSETS, rel)
     if not os.path.isfile(p):

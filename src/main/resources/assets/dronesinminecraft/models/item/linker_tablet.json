@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "dronesinminecraft:item/linker_tablet"
+  }
+}

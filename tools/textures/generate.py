@@ -634,6 +634,15 @@ def main():
     write_json("items/drone.json", {"model": {"type": "minecraft:model", "model": "dronesinminecraft:item/drone"}})
     write_json("items/drone_remote.json",
                {"model": {"type": "minecraft:model", "model": "dronesinminecraft:item/drone_remote"}})
+    # aviation set: entity textures (own seeded rngs; UV specs in aviation.py)
+    import aviation
+    for rel, fn in aviation.TEXTURES:
+        if rel.startswith("textures/entity/"):
+            save_png(rel, fn())
+    # radar block + aviation item icons/models: single source in aviation_items.py
+    import aviation_items
+    aviation_items.generate_all(ASSETS)
+    print("wrote radar block + aviation item assets (aviation_items.generate_all)")
 
 
 if __name__ == "__main__":
