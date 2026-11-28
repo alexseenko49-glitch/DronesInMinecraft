@@ -107,6 +107,9 @@ public class PvoEntity extends Entity {
 			return;
 		}
 		ServerWorld world = (ServerWorld) this.getEntityWorld();
+		if (this.age % 20 == 1) {
+			PvoRegistry.update(world, this.getUuid(), this.getBoundingBox().getCenter());
+		}
 
 		// gravity: the turret stands on the ground
 		Vec3d velocity = this.getVelocity();
@@ -392,6 +395,15 @@ public class PvoEntity extends Entity {
 		world.spawnEntity(turret);
 		world.playSound(null, pos.x, pos.y, pos.z, SoundEvents.BLOCK_ANVIL_PLACE, SoundCategory.BLOCKS, 0.5F, 1.4F);
 		return turret;
+	}
+
+	@Override
+	public void remove(RemovalReason reason) {
+		if (!this.getEntityWorld().isClient() && reason.shouldDestroy()) {
+			// destroyed / picked up / killed; an unloaded turret stays known (see PvoRegistry)
+			PvoRegistry.remove(this.getEntityWorld(), this.getUuid());
+		}
+		super.remove(reason);
 	}
 
 	// ------------------------------------------------------------------ persistence

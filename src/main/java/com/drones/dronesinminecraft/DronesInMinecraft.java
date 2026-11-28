@@ -2,6 +2,7 @@ package com.drones.dronesinminecraft;
 
 import com.drones.dronesinminecraft.blast.MegaBlastManager;
 import com.drones.dronesinminecraft.control.DroneControlManager;
+import com.drones.dronesinminecraft.entity.PvoRegistry;
 import com.drones.dronesinminecraft.network.ModNetworking;
 import com.drones.dronesinminecraft.registry.ModChunkTickets;
 import com.drones.dronesinminecraft.registry.ModComponents;
@@ -25,6 +26,7 @@ public class DronesInMinecraft implements ModInitializer {
 		DroneControlManager.init();
 		com.drones.dronesinminecraft.registry.ModRadar.init();
 		MegaBlastManager.init();
+		PvoRegistry.init();
 		LOGGER.info("Drones in Minecraft loaded");
 	}
 }

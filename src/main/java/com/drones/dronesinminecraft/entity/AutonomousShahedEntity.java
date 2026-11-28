@@ -26,7 +26,7 @@ import java.util.UUID;
  * <ul>
  *   <li>Placed with its item it waits {@link #LAUNCH_DELAY} ticks, then takes off on its own (the 3 second
  *       explosion protection starts at take-off).</li>
- *   <li>It homes in on the nearest air-defence turret ({@link PvoEntity}) in loaded chunks within
+ *   <li>It homes in on the nearest known air-defence turret ({@link PvoRegistry}, loaded or not) within
  *       {@link #SEARCH_RANGE} blocks: cruising at {@link #CRUISE_ALTITUDE} blocks above the terrain with a
  *       limited turn rate, then diving onto the turret once within {@link #DIVE_DISTANCE} blocks.</li>
  *   <li>Without a turret it flies straight on (keeping its altitude) and self-destructs after
@@ -195,19 +195,21 @@ public class AutonomousShahedEntity extends ShahedEntity {
 		world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_FIREWORK_ROCKET_LAUNCH, SoundCategory.HOSTILE, 2.0F, 0.6F);
 	}
 
-	/** Pitch that steers towards the given altitude (gentle, at most 25 degrees). */
+	/** Pitch that steers towards the given altitude (climbs at up to 40 degrees, dives at up to 25). */
 	private float altitudePitch(double altitude) {
 		double error = altitude - this.getY();
-		return (float) MathHelper.clamp(-error * 2.0, -25.0, 25.0);
+		return (float) MathHelper.clamp(-error * 2.0, -40.0, 25.0);
 	}
 
-	/** Highest terrain under / slightly ahead of the craft (only loaded chunks are sampled). */
+	/** Highest terrain under and up to 64 blocks ahead of the craft (only loaded chunks are sampled). */
 	private double terrainHeightAhead(ServerWorld world) {
 		Vec3d velocity = this.getVelocity();
 		double best = world.getBottomY();
-		for (int i = 0; i <= 3; i++) {
-			int x = MathHelper.floor(this.getX() + velocity.x * i * 8.0);
-			int z = MathHelper.floor(this.getZ() + velocity.z * i * 8.0);
+		Vec3d horizontal = new Vec3d(velocity.x, 0.0, velocity.z);
+		Vec3d step = horizontal.lengthSquared() > 1.0E-4 ? horizontal.normalize().multiply(8.0) : Vec3d.ZERO;
+		for (int i = 0; i <= 8; i++) {
+			int x = MathHelper.floor(this.getX() + step.x * i);
+			int z = MathHelper.floor(this.getZ() + step.z * i);
 			if (world.isChunkLoaded(x >> 4, z >> 4)) {
 				best = Math.max(best, world.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z));
 			}
@@ -215,38 +217,31 @@ public class AutonomousShahedEntity extends ShahedEntity {
 		return best;
 	}
 
-	/** Re-acquires the nearest turret; remembers the last known position if it unloaded. */
+	/**
+	 * Re-acquires the nearest turret from the {@link PvoRegistry} (last known positions, loaded or not). The
+	 * turret entity itself is only resolved when its chunk is loaded (e.g. once we are close, by our own ticket):
+	 * then its live position is used. A remembered spot with nothing there is forgotten on arrival.
+	 */
 	private void updateTarget(ServerWorld world) {
-		Entity current = this.targetUuid != null ? world.getEntity(this.targetUuid) : null;
-		if (current != null && !current.isAlive()) {
-			current = null;
-			this.targetUuid = null;
-			this.targetPos = null;
-		}
-		PvoEntity nearest = null;
-		double bestSq = SEARCH_RANGE * SEARCH_RANGE;
-		for (Entity entity : world.iterateEntities()) {
-			if (entity instanceof PvoEntity turret && turret.isAlive()) {
-				double distanceSq = turret.squaredDistanceTo(this);
-				if (distanceSq < bestSq) {
-					bestSq = distanceSq;
-					nearest = turret;
-				}
+		if (this.targetUuid != null && this.targetPos != null) {
+			Entity current = world.getEntity(this.targetUuid);
+			if (current instanceof PvoEntity turret && turret.isAlive()) {
+				this.targetPos = turret.getBoundingBox().getCenter();
+				PvoRegistry.update(world, turret.getUuid(), this.targetPos);
+			} else if (this.getEntityPos().squaredDistanceTo(this.targetPos) < 24.0 * 24.0
+				&& world.isChunkLoaded(MathHelper.floor(this.targetPos.x) >> 4, MathHelper.floor(this.targetPos.z) >> 4)) {
+				// arrived and the turret is gone
+				PvoRegistry.remove(world, this.targetUuid);
+				this.targetUuid = null;
+				this.targetPos = null;
 			}
 		}
+		var nearest = PvoRegistry.findNearest(world, this.getEntityPos(), SEARCH_RANGE);
 		if (nearest != null) {
-			this.targetUuid = nearest.getUuid();
-			this.targetPos = nearest.getBoundingBox().getCenter();
+			this.targetUuid = nearest.getKey();
+			this.targetPos = nearest.getValue();
 			this.noTargetTicks = 0;
-		} else if (current != null) {
-			this.targetPos = current.getBoundingBox().getCenter();
-		} else if (this.targetUuid == null) {
-			this.targetPos = null;
-		}
-		// else: target known but unloaded: keep flying to its last known position
-		if (this.targetPos != null && this.targetUuid != null && current == null && nearest == null
-			&& this.getEntityPos().squaredDistanceTo(this.targetPos) < 4.0 * 4.0) {
-			// reached the remembered spot and nothing is there
+		} else {
 			this.targetUuid = null;
 			this.targetPos = null;
 		}

@@ -9,6 +9,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.vehicle.VehicleEntity;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
@@ -30,8 +31,8 @@ import java.util.List;
  *
  * <ul>
  *   <li>Blocks: everything inside a sphere of {@link #RADIUS} blocks (the last {@link #EDGE_NOISE} blocks of the
- *       radius are noisy) is set to air, {@link #LAYERS_PER_TICK} one-block shells per tick, from the centre
- *       outwards. No drops, block-entity callbacks skipped (containers vanish with their contents), no neighbour
+ *       radius are noisy) is set to air, one-block shell after shell from the centre
+ *       outwards, at most {@link #BLOCKS_PER_TICK} blocks per tick. No drops, block-entity callbacks skipped (containers vanish with their contents), no neighbour
  *       updates inside (only the outer shell notifies neighbours so loose blocks / fluids react).
  *       Unbreakable blocks (hardness &lt; 0: bedrock, barriers, end portal frames, command blocks...) and reinforced
  *       deepslate survive; obsidian / crying obsidian break with a {@link #OBSIDIAN_CHANCE} chance.</li>
@@ -45,7 +46,8 @@ import java.util.List;
 public final class MegaBlastManager {
 	public static final int RADIUS = 22;
 	public static final double EDGE_NOISE = 4.0;
-	public static final int LAYERS_PER_TICK = 1;
+	/** At most this many blocks are removed per server tick (the shells are queued and worked off). */
+	public static final int BLOCKS_PER_TICK = 3000;
 	public static final double DAMAGE_RADIUS = 30.0;
 	public static final float MAX_DAMAGE = 60.0F;
 	public static final float OBSIDIAN_CHANCE = 0.5F;
@@ -96,6 +98,8 @@ public final class MegaBlastManager {
 			double falloff = 1.0 - distance / DAMAGE_RADIUS;
 			if (entity instanceof LivingEntity) {
 				entity.damage(world, damage, (float) (MAX_DAMAGE * falloff));
+			} else if (!(entity instanceof VehicleEntity)) {
+				continue; // items, XP orbs, projectiles...: left to the vanilla centre explosion
 			}
 			Vec3d push = entity.getEntityPos().subtract(center);
 			if (push.lengthSquared() > 1.0E-4) {
@@ -125,30 +129,54 @@ public final class MegaBlastManager {
 			this.world.getChunkManager().addTicket(ModChunkTickets.REMOTE_CRAFT, chunk, ModChunkTickets.CRAFT_TICKET_RADIUS);
 		}
 
-		/** Clears the next shells. Returns true when finished. */
+		/** Queued blocks of the current shell: packed positions, edge flag in {@link #edge}. */
+		final it.unimi.dsi.fastutil.longs.LongArrayList pending = new it.unimi.dsi.fastutil.longs.LongArrayList();
+		final it.unimi.dsi.fastutil.booleans.BooleanArrayList edge = new it.unimi.dsi.fastutil.booleans.BooleanArrayList();
+		int cursor;
+
+		/** Removes up to {@link #BLOCKS_PER_TICK} blocks, shell by shell. Returns true when finished. */
 		boolean step() {
 			this.keepLoaded();
-			int from = this.layer;
-			int to = Math.min(RADIUS, this.layer + LAYERS_PER_TICK - 1);
-			Random random = Random.create(this.seed + from);
+			int budget = BLOCKS_PER_TICK;
 			BlockPos.Mutable pos = new BlockPos.Mutable();
-			double inner = from - 1.0;
-			double outer = to;
-			int extent = to;
+			while (budget > 0) {
+				if (this.cursor >= this.pending.size()) {
+					if (this.layer > RADIUS) {
+						return true;
+					}
+					this.queueShell(this.layer);
+					this.effects(Random.create(this.seed + this.layer), this.layer);
+					this.layer++;
+					continue;
+				}
+				pos.set(BlockPos.fromLong(this.pending.getLong(this.cursor)));
+				boolean isEdge = this.edge.getBoolean(this.cursor);
+				this.cursor++;
+				if (this.destroy(pos, this.world.random, isEdge)) {
+					budget--;
+				}
+			}
+			return false;
+		}
+
+		/** Queues every block with layer - 1 &lt; distance &lt;= layer (noisy near the edge, loaded chunks only). */
+		private void queueShell(int layer) {
+			this.pending.clear();
+			this.edge.clear();
+			this.cursor = 0;
+			double inner = layer - 1.0;
+			double outer = layer;
 			int bottom = this.world.getBottomY();
 			int top = this.world.getTopYInclusive();
-			for (int dx = -extent; dx <= extent; dx++) {
-				for (int dz = -extent; dz <= extent; dz++) {
+			for (int dx = -layer; dx <= layer; dx++) {
+				for (int dz = -layer; dz <= layer; dz++) {
 					int x = this.origin.getX() + dx;
 					int z = this.origin.getZ() + dz;
-					if (!this.world.isChunkLoaded(x >> 4, z >> 4)) {
-						continue;
-					}
 					double horizontalSq = dx * dx + dz * dz;
-					if (horizontalSq > outer * outer) {
+					if (horizontalSq > outer * outer || !this.world.isChunkLoaded(x >> 4, z >> 4)) {
 						continue;
 					}
-					for (int dy = -extent; dy <= extent; dy++) {
+					for (int dy = -layer; dy <= layer; dy++) {
 						int y = this.origin.getY() + dy;
 						if (y < bottom || y > top) {
 							continue;
@@ -160,28 +188,26 @@ public final class MegaBlastManager {
 						if (distance > RADIUS - EDGE_NOISE && edgeNoise(x, y, z, this.seed) * EDGE_NOISE < distance - (RADIUS - EDGE_NOISE)) {
 							continue;
 						}
-						pos.set(x, y, z);
-						this.destroy(pos, random, distance > RADIUS - EDGE_NOISE - 1.0);
+						this.pending.add(BlockPos.asLong(x, y, z));
+						this.edge.add(distance > RADIUS - EDGE_NOISE - 1.0);
 					}
 				}
 			}
-			this.effects(random, to);
-			this.layer = to + 1;
-			return this.layer > RADIUS;
 		}
 
-		private void destroy(BlockPos.Mutable pos, Random random, boolean edge) {
+		/** Returns true if a block was actually removed (counts against the budget). */
+		private boolean destroy(BlockPos.Mutable pos, Random random, boolean edge) {
 			BlockState state = this.world.getBlockState(pos);
 			if (state.isAir()) {
-				return;
+				return false;
 			}
 			if (state.getHardness(this.world, pos) < 0.0F || state.isOf(Blocks.REINFORCED_DEEPSLATE)) {
-				return;
+				return false;
 			}
 			if ((state.isOf(Blocks.OBSIDIAN) || state.isOf(Blocks.CRYING_OBSIDIAN)) && random.nextFloat() >= OBSIDIAN_CHANCE) {
-				return;
+				return false;
 			}
-			this.world.setBlockState(pos, Blocks.AIR.getDefaultState(), edge ? EDGE_FLAGS : INNER_FLAGS);
+			return this.world.setBlockState(pos, Blocks.AIR.getDefaultState(), edge ? EDGE_FLAGS : INNER_FLAGS);
 		}
 
 		private void effects(Random random, int radius) {
