@@ -36,12 +36,51 @@ Minecraft cuboid box-UV convention. Cuboid size w(x) h(y) d(z) at offset (u,v):
   led red  1x1x1         (44,0)   4x2        whole 4x2 area red
   led grn  1x1x1         (48,0)   4x2        whole 4x2 area green
 Everything else is transparent.
+
+Also produces (military set):
+  textures/entity/shahed.png     (128x128)  fixed-wing delta kamikaze drone
+  textures/entity/pvo.png        (128x64)   air-defence flak turret
+  textures/entity/pvo_shell.png  (16x16)    flak shell / tracer projectile
+  textures/item/shahed.png, textures/item/pvo.png (16x16 icons)
+  models/item/shahed.json, models/item/pvo.json (item/generated)
+  items/shahed.json, items/pvo.json
+
+SHAHED UV SPEC (textures/entity/shahed.png, 128x128) - same box-UV convention
+  part        size (w,h,d)  uv       footprint  notes
+  fuselage    5x5x30        (0,0)    70x35      tan paint; front (north) meets the nose,
+                                                back (south) face = engine / prop mount;
+                                                darker warhead band + red ring near front
+  nose        3x3x4         (0,36)   14x7       dark warhead tip, seeker on its front
+  wing_root   34x1x12       (0,44)   92x13      rear, widest slab of the delta
+  wing_mid    24x1x8        (0,58)   64x9       in front of wing_root
+  wing_front  14x1x6        (0,68)   40x7       front-most, narrowest
+                                                (top/bottom faces of the three slabs are
+                                                painted as one 34x26 delta: lighter inside
+                                                the leading-edge diagonal, darker outside)
+  winglet     1x8x8         (72,0)   18x16      2 copies share uv (vertical tip fins)
+  prop_hub    2x2x2         (72,18)  8x4
+  blade_a     1x10x0        (82,18)  2x10       north (82,18) 1x10, south (83,18) 1x10
+  blade_b     10x1x0        (86,18)  20x1       north (86,18) 10x1, south (96,18) 10x1
+
+PVO UV SPEC (textures/entity/pvo.png, 128x64)
+  base        22x4x22       (0,0)    88x26      armoured platform, rivets + hatch on top
+  turret      14x8x14       (0,26)   56x22      rotating body, mantlet on the front
+  barrel      2x2x16        (60,26)  36x18      2 copies share uv; front face = black muzzle
+  radar_dish  8x6x1         (96,0)   18x7       dish on the front (north) face
+  radar_mast  1x6x1         (96,8)   4x7
+
+PVO_SHELL UV SPEC (textures/entity/pvo_shell.png, 16x16)
+  shell       2x2x4         (0,0)    12x6       glowing brass tracer; back face white-hot
+Everything outside the listed areas is transparent.
 """
 import json
+import sys
 import os
 import random
 
 from PIL import Image, ImageDraw
+
+sys.dont_write_bytecode = True  # keep tools/textures free of __pycache__ (military.py import)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ASSETS = os.path.join(ROOT, "src", "main", "resources", "assets", "dronesinminecraft")
@@ -575,6 +614,18 @@ def main():
     save_png("textures/item/drone.png", make_item_drone())
     save_png("textures/item/drone_remote.png", make_item_remote())
     save_png("icon.png", make_icon())
+    # military set: each texture gets its own seeded rng so the drone outputs
+    # above (which share the global rng stream) stay byte-identical
+    import military
+    for rel, fn in military.TEXTURES:
+        save_png(rel, fn())
+    for name in ("shahed", "pvo"):
+        write_json("models/item/%s.json" % name, {
+            "parent": "minecraft:item/generated",
+            "textures": {"layer0": "dronesinminecraft:item/%s" % name},
+        })
+        write_json("items/%s.json" % name,
+                   {"model": {"type": "minecraft:model", "model": "dronesinminecraft:item/%s" % name}})
     write_json("models/item/drone.json", make_drone_model())
     write_json("models/item/drone_remote.json", {
         "parent": "minecraft:item/handheld",
