@@ -1,7 +1,8 @@
 package com.drones.dronesinminecraft.item;
 
 import com.drones.dronesinminecraft.control.DroneControlManager;
-import com.drones.dronesinminecraft.entity.DroneEntity;
+import com.drones.dronesinminecraft.entity.RemoteControlledEntity;
+import com.drones.dronesinminecraft.entity.ShahedEntity;
 import com.drones.dronesinminecraft.registry.ModComponents;
 import com.drones.dronesinminecraft.registry.ModItems;
 import net.minecraft.component.type.TooltipDisplayComponent;
@@ -26,8 +27,9 @@ import java.util.function.Consumer;
 /**
  * Drone remote.
  * <ul>
- *   <li>Right-click a drone: link (handled in {@link DroneEntity#interact}).</li>
- *   <li>Right-click in the air: fly the linked drone, or launch a drone item from the inventory.</li>
+ *   <li>Right-click a drone / Shahed: link (handled in {@link RemoteControlledEntity#interact}).</li>
+ *   <li>Right-click in the air: fly the linked craft, or launch one from the inventory
+ *       (the craft item in the other hand, else a drone, else a Shahed).</li>
  * </ul>
  */
 public class DroneRemoteItem extends Item {
@@ -48,46 +50,85 @@ public class DroneRemoteItem extends Item {
 		}
 
 		ItemStack remote = user.getStackInHand(hand);
-		double range = DroneControlManager.getMaxRange(serverWorld.getServer());
 
-		// 1) The linked drone, if it exists in loaded chunks of this dimension.
+		// 1) The linked craft (drone or Shahed), if it exists in loaded chunks of this dimension.
 		UUID linked = remote.get(ModComponents.LINKED_DRONE);
 		if (linked != null) {
 			Entity entity = serverWorld.getEntity(linked);
-			if (entity instanceof DroneEntity drone && drone.isAlive()) {
-				if (player.squaredDistanceTo(drone) > range * range) {
+			if (entity instanceof RemoteControlledEntity craft && craft.isAlive()) {
+				double range = craft.getMaxControlRange();
+				if (player.squaredDistanceTo(craft) > range * range) {
 					player.sendMessage(Text.translatable("message.dronesinminecraft.out_of_range", (int) range), true);
 					return ActionResult.FAIL;
 				}
-				return DroneControlManager.startControl(player, drone) ? ActionResult.SUCCESS : ActionResult.FAIL;
+				return DroneControlManager.startControl(player, craft) ? ActionResult.SUCCESS : ActionResult.FAIL;
 			}
 		}
 
-		// 2) Launch a drone carried in the inventory.
-		int slot = findDroneSlot(player.getInventory());
-		if (slot < 0 && !player.getAbilities().creativeMode) {
+		// 2) Launch a craft carried in the inventory: the one in the other hand if it is a drone / Shahed,
+		//    otherwise a drone if there is one, otherwise a Shahed. Creative mode without any: a drone.
+		PlayerInventory inventory = player.getInventory();
+		boolean creative = player.getAbilities().creativeMode;
+		ItemStack other = player.getStackInHand(hand == Hand.MAIN_HAND ? Hand.OFF_HAND : Hand.MAIN_HAND);
+		ItemStack source = null;
+		Item kind;
+		if (other.isOf(ModItems.DRONE) || other.isOf(ModItems.SHAHED)) {
+			source = other;
+			kind = other.getItem();
+		} else {
+			int slot = findSlot(inventory, ModItems.DRONE);
+			kind = ModItems.DRONE;
+			if (slot < 0) {
+				slot = findSlot(inventory, ModItems.SHAHED);
+				if (slot >= 0) {
+					kind = ModItems.SHAHED;
+				}
+			}
+			if (slot >= 0) {
+				source = inventory.getStack(slot);
+			}
+		}
+		if (source == null && !creative) {
 			player.sendMessage(Text.translatable("message.dronesinminecraft.no_drone"), true);
 			return ActionResult.FAIL;
 		}
 
-		Vec3d look = Vec3d.fromPolar(0.0F, player.getYaw());
-		Vec3d spawnPos = player.getEyePos().add(look.multiply(1.0)).subtract(0.0, 0.4, 0.0);
-		DroneEntity drone = DroneItem.spawnDrone(serverWorld, spawnPos, player.getYaw());
-		if (drone == null) {
+		RemoteControlledEntity craft = kind == ModItems.SHAHED ? launchShahed(serverWorld, player) : launchDrone(serverWorld, player);
+		if (craft == null) {
 			player.sendMessage(Text.translatable("message.dronesinminecraft.no_room"), true);
 			return ActionResult.FAIL;
 		}
-		if (slot >= 0 && !player.getAbilities().creativeMode) {
-			player.getInventory().getStack(slot).decrement(1);
+		if (source != null && !creative) {
+			source.decrement(1);
 		}
-		remote.set(ModComponents.LINKED_DRONE, drone.getUuid());
-		DroneControlManager.startControl(player, drone);
+		remote.set(ModComponents.LINKED_DRONE, craft.getUuid());
+		DroneControlManager.startControl(player, craft);
 		return ActionResult.SUCCESS;
 	}
 
-	private static int findDroneSlot(PlayerInventory inventory) {
+	private static RemoteControlledEntity launchDrone(ServerWorld world, ServerPlayerEntity player) {
+		Vec3d look = Vec3d.fromPolar(0.0F, player.getYaw());
+		Vec3d spawnPos = player.getEyePos().add(look.multiply(1.0)).subtract(0.0, 0.4, 0.0);
+		return DroneItem.spawnDrone(world, spawnPos, player.getYaw());
+	}
+
+	/** The Shahed is big: try a few spots in front of the player, from far/high to near/low. */
+	private static RemoteControlledEntity launchShahed(ServerWorld world, ServerPlayerEntity player) {
+		Vec3d look = Vec3d.fromPolar(0.0F, player.getYaw());
+		double[][] offsets = {{2.5, 0.0}, {2.5, -0.8}, {2.0, 0.6}, {3.5, -1.2}};
+		for (double[] offset : offsets) {
+			Vec3d pos = player.getEyePos().add(look.multiply(offset[0])).add(0.0, offset[1] - 0.4, 0.0);
+			ShahedEntity shahed = ShahedItem.spawnShahed(world, pos, player.getYaw());
+			if (shahed != null) {
+				return shahed;
+			}
+		}
+		return null;
+	}
+
+	private static int findSlot(PlayerInventory inventory, Item item) {
 		for (int i = 0; i < inventory.size(); i++) {
-			if (inventory.getStack(i).isOf(ModItems.DRONE)) {
+			if (inventory.getStack(i).isOf(item)) {
 				return i;
 			}
 		}

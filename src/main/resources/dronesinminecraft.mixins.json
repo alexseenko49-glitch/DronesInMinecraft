@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.drones.dronesinminecraft.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkDataSenderMixin",
+    "EntityTrackerMixin",
+    "PlayerManagerMixin",
+    "ServerChunkLoadingManagerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

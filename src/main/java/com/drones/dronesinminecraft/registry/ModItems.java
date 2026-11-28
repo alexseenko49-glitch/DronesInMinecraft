@@ -3,6 +3,8 @@ package com.drones.dronesinminecraft.registry;
 import com.drones.dronesinminecraft.DronesInMinecraft;
 import com.drones.dronesinminecraft.item.DroneItem;
 import com.drones.dronesinminecraft.item.DroneRemoteItem;
+import com.drones.dronesinminecraft.item.PvoItem;
+import com.drones.dronesinminecraft.item.ShahedItem;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
@@ -17,6 +19,8 @@ import java.util.function.Function;
 public final class ModItems {
 	public static final Item DRONE = register("drone", DroneItem::new, new Item.Settings().maxCount(16));
 	public static final Item DRONE_REMOTE = register("drone_remote", DroneRemoteItem::new, new Item.Settings().maxCount(1));
+	public static final Item SHAHED = register("shahed", ShahedItem::new, new Item.Settings().maxCount(4));
+	public static final Item PVO = register("pvo", PvoItem::new, new Item.Settings().maxCount(1));
 
 	private ModItems() {
 	}
@@ -31,6 +35,8 @@ public final class ModItems {
 		ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> {
 			entries.add(DRONE);
 			entries.add(DRONE_REMOTE);
+			entries.add(SHAHED);
+			entries.add(PVO);
 		});
 	}
 }

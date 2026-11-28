@@ -3,7 +3,7 @@
   "id": "dronesinminecraft",
   "version": "${version}",
   "name": "Drones in Minecraft",
-  "description": "Управляемые дроны-камикадзе с пультом.",
+  "description": "Управляемые дроны-камикадзе, шахеды и ПВО.",
   "authors": [
     "alexseenko49-glitch"
   ],
@@ -25,6 +25,7 @@
     "fabric-api": "*"
   },
   "mixins": [
+    "dronesinminecraft.mixins.json",
     {
       "config": "dronesinminecraft.client.mixins.json",
       "environment": "client"

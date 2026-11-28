@@ -1,9 +1,12 @@
 package com.drones.dronesinminecraft.client.control;
 
 import com.drones.dronesinminecraft.DronesInMinecraft;
-import com.drones.dronesinminecraft.entity.DroneEntity;
+import com.drones.dronesinminecraft.entity.PvoEntity;
+import com.drones.dronesinminecraft.entity.RemoteControlledEntity;
+import com.drones.dronesinminecraft.entity.ShahedEntity;
 import com.drones.dronesinminecraft.network.ControlStatePayload;
 import com.drones.dronesinminecraft.network.DroneInputPayload;
+import com.drones.dronesinminecraft.network.PvoActionPayload;
 import com.drones.dronesinminecraft.network.StopControlPayload;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -19,7 +22,8 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Client side of drone piloting: camera switching, key binding and sending input to the server.
+ * Client side of piloting a drone / Shahed (camera switching, key binding, sending input to the server)
+ * and of sitting in an air-defence turret (fire / exit requests, heavy mouse look).
  */
 public final class DroneClientController {
 	public static final KeyBinding.Category CATEGORY = KeyBinding.Category.create(Identifier.of(DronesInMinecraft.MOD_ID, "drones"));
@@ -28,9 +32,16 @@ public final class DroneClientController {
 	/** How long to wait for the drone entity to arrive on the client after the server started control. */
 	private static final int SPAWN_WAIT_TICKS = 60;
 
+	/** Shahed: 0.35x mouse sensitivity, at most 3.5 deg yaw / 2.5 deg pitch per tick. */
+	public static final HeavyLook SHAHED_LOOK = new HeavyLook(0.35F, 3.5F, 2.5F, 30.0F, 20.0F);
+	/** Turret: 0.4x mouse sensitivity, at most 4.5 deg yaw / 3 deg pitch per tick. */
+	public static final HeavyLook PVO_LOOK = new HeavyLook(0.4F, 4.5F, 3.0F, 30.0F, 20.0F);
+	/** Keyboard pitch control of the Shahed (Space / Shift), degrees per tick. */
+	private static final float SHAHED_KEY_PITCH = 2.0F;
+
 	private static int controlledId = -1;
 	@Nullable
-	private static DroneEntity drone;
+	private static RemoteControlledEntity drone;
 	private static int waitTicks;
 	private static boolean detonateRequested;
 
@@ -57,9 +68,16 @@ public final class DroneClientController {
 		return controlledId != -1;
 	}
 
+	/** The piloted craft once it has arrived on the client (drone or Shahed). */
 	@Nullable
-	public static DroneEntity getDrone() {
+	public static RemoteControlledEntity getDrone() {
 		return drone;
+	}
+
+	/** True while the local player sits in an air-defence turret (and is not piloting). */
+	public static boolean isOnTurret() {
+		MinecraftClient client = MinecraftClient.getInstance();
+		return !isControlling() && client.player != null && client.player.getVehicle() instanceof PvoEntity;
 	}
 
 	/** Called from the attack-key mixin: left click while flying detonates the drone. */
@@ -75,6 +93,7 @@ public final class DroneClientController {
 		drone = null;
 		waitTicks = 0;
 		detonateRequested = false;
+		SHAHED_LOOK.reset();
 	}
 
 	/** Leaves the drone camera on this client (the server is told separately when needed). */
@@ -97,6 +116,11 @@ public final class DroneClientController {
 	}
 
 	private static void tick(MinecraftClient client) {
+		if (!isControlling() && client.player != null && client.player.getVehicle() instanceof PvoEntity) {
+			tickTurret(client);
+			return;
+		}
+		PVO_LOOK.reset();
 		if (!isControlling()) {
 			// swallow presses made while not flying
 			while (exitKey.wasPressed()) {
@@ -110,9 +134,14 @@ public final class DroneClientController {
 
 		if (drone == null) {
 			Entity entity = client.world.getEntityById(controlledId);
-			if (entity instanceof DroneEntity found) {
+			if (entity instanceof RemoteControlledEntity found) {
 				drone = found;
 				drone.clientLocalControl = true;
+				SHAHED_LOOK.reset();
+				if (found instanceof ShahedEntity && found.isOnGround()) {
+					found.setPitch(-15.0F); // take-off attitude, the server enforces it as well
+					found.lastPitch = -15.0F;
+				}
 				client.setCameraEntity(drone);
 			} else if (++waitTicks > SPAWN_WAIT_TICKS) {
 				ClientPlayNetworking.send(StopControlPayload.INSTANCE);
@@ -155,10 +184,31 @@ public final class DroneClientController {
 			down = options.sneakKey.isPressed();
 			boost = options.sprintKey.isPressed();
 		}
+		if (drone instanceof ShahedEntity) {
+			// fixed wing: Space / Shift pitch the nose up / down through the heavy look
+			if (up != down) {
+				SHAHED_LOOK.addDirect(0.0F, up ? -SHAHED_KEY_PITCH : SHAHED_KEY_PITCH);
+			}
+		}
 
 		ClientPlayNetworking.send(new DroneInputPayload(forward, strafe, up, down, boost, detonateRequested,
 			drone.getYaw(), drone.getPitch()));
 		detonateRequested = false;
+	}
+
+	private static void tickTurret(MinecraftClient client) {
+		if (drone != null || controlledId != -1) {
+			reset();
+		}
+		if (exitKey.wasPressed()) {
+			while (exitKey.wasPressed()) {
+			}
+			ClientPlayNetworking.send(new PvoActionPayload(PvoActionPayload.EXIT, client.player.getYaw(), client.player.getPitch()));
+			return;
+		}
+		if (client.currentScreen == null && client.options.attackKey.isPressed()) {
+			ClientPlayNetworking.send(new PvoActionPayload(PvoActionPayload.FIRE, client.player.getYaw(), client.player.getPitch()));
+		}
 	}
 
 	private static float axis(boolean positive, boolean negative) {

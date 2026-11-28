@@ -1,17 +1,24 @@
 package com.drones.dronesinminecraft.control;
 
-import com.drones.dronesinminecraft.entity.DroneEntity;
+import com.drones.dronesinminecraft.entity.RemoteControlledEntity;
 import com.drones.dronesinminecraft.network.ControlStatePayload;
 import com.drones.dronesinminecraft.network.DroneInputPayload;
+import com.drones.dronesinminecraft.registry.ModChunkTickets;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.registry.RegistryKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.PlayerManager;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.ChunkSectionPos;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
@@ -20,15 +27,39 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Server-side bookkeeping of "which player controls which drone".
- * The drone itself stores the controller UUID (and syncs a "controlled" flag to clients);
- * this class owns the player -> drone map, validates the link every tick and talks to the client.
+ * Server-side bookkeeping of "which player controls which craft" (drone or Shahed).
+ * The craft itself stores the controller UUID (and syncs a "controlled" flag to clients);
+ * this class owns the player -> craft map, validates the link every tick, talks to the client
+ * and keeps the world around the craft loaded.
+ *
+ * <h2>Long range (independent of the render distance)</h2>
+ * While a player pilots a craft:
+ * <ol>
+ *   <li>Every tick two self-expiring chunk tickets are refreshed at the craft's chunk:
+ *       {@link ModChunkTickets#REMOTE_CRAFT} (loading + simulation, radius 4: the craft and the chunks
+ *       around it tick) and {@link ModChunkTickets#REMOTE_VIEW} (loading only, radius = view distance + 2,
+ *       so every chunk the pilot's client should see is loaded and post-processed).</li>
+ *   <li>Mixins move the pilot's <em>chunk-watch centre</em> ({@code ServerChunkLoadingManager.sendWatchPackets},
+ *       which also sends {@code ChunkRenderDistanceCenterS2CPacket}) and the reference point of entity tracking
+ *       ({@code EntityTracker.updateTrackedStatus}) from the player's body to the craft, see
+ *       {@link #getWatchTarget}. The body stays where it is (its own player tickets still keep it loaded).</li>
+ *   <li>Whenever the craft enters another chunk section (and every 20 ticks) the trackers are re-evaluated
+ *       for the pilot, and sounds played near the craft are forwarded to the pilot.</li>
+ * </ol>
+ * When control ends the map entry disappears, so the very next tick the watch centre is the body again and
+ * vanilla re-sends the chunks around it; the tickets expire by themselves.
  */
 public final class DroneControlManager {
-	/** Hard upper limit of the control range in blocks. */
-	public static final int MAX_RANGE = 256;
+	private static final Map<UUID, Link> CONTROLLED = new HashMap<>();
 
-	private static final Map<UUID, DroneEntity> CONTROLLED = new HashMap<>();
+	private static final class Link {
+		final RemoteControlledEntity craft;
+		long lastSection = Long.MIN_VALUE;
+
+		Link(RemoteControlledEntity craft) {
+			this.craft = craft;
+		}
+	}
 
 	private DroneControlManager() {
 	}
@@ -36,81 +67,95 @@ public final class DroneControlManager {
 	public static void init() {
 		ServerTickEvents.END_SERVER_TICK.register(DroneControlManager::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-			DroneEntity drone = CONTROLLED.remove(handler.getPlayer().getUuid());
-			if (drone != null) {
-				drone.clearController();
+			Link link = CONTROLLED.remove(handler.getPlayer().getUuid());
+			if (link != null) {
+				link.craft.clearController();
 			}
 		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> CONTROLLED.clear());
 	}
 
-	/**
-	 * The drone must stay inside chunks that are loaded, ticking and sent to the controlling client,
-	 * so the range is limited by the server view/simulation distance as well as by {@link #MAX_RANGE}.
-	 */
-	public static double getMaxRange(MinecraftServer server) {
-		PlayerManager playerManager = server.getPlayerManager();
-		int chunks = Math.min(playerManager.getViewDistance(), playerManager.getSimulationDistance()) - 1;
-		return Math.max(32, Math.min(MAX_RANGE, chunks * 16));
-	}
-
 	@Nullable
-	public static DroneEntity getControlledDrone(UUID playerUuid) {
-		return CONTROLLED.get(playerUuid);
+	public static RemoteControlledEntity getControlledCraft(UUID playerUuid) {
+		Link link = CONTROLLED.get(playerUuid);
+		return link != null ? link.craft : null;
 	}
 
 	public static boolean isControlling(ServerPlayerEntity player) {
 		return CONTROLLED.containsKey(player.getUuid());
 	}
 
-	/** Starts controlling {@code drone}. Returns false if someone else is already flying it. */
-	public static boolean startControl(ServerPlayerEntity player, DroneEntity drone) {
-		UUID current = drone.getControllerUuid();
+	/**
+	 * The entity whose position replaces the player's for chunk watching and entity tracking:
+	 * the controlled craft if it is alive in the player's world, otherwise null (vanilla behaviour).
+	 */
+	@Nullable
+	public static Entity getWatchTarget(ServerPlayerEntity player) {
+		if (CONTROLLED.isEmpty()) {
+			return null;
+		}
+		Link link = CONTROLLED.get(player.getUuid());
+		if (link == null || link.craft.isRemoved() || link.craft.getEntityWorld() != player.getEntityWorld()) {
+			return null;
+		}
+		return link.craft;
+	}
+
+	/** Starts controlling {@code craft}. Returns false if someone else is already flying it. */
+	public static boolean startControl(ServerPlayerEntity player, RemoteControlledEntity craft) {
+		UUID current = craft.getControllerUuid();
 		if (current != null && !current.equals(player.getUuid())) {
 			player.sendMessage(Text.translatable("message.dronesinminecraft.drone_busy"), true);
 			return false;
 		}
-
-		DroneEntity previous = CONTROLLED.get(player.getUuid());
-		if (previous != null && previous != drone) {
-			previous.clearController();
+		if (player.hasVehicle()) {
+			player.stopRiding();
 		}
 
-		drone.setController(player);
-		CONTROLLED.put(player.getUuid(), drone);
-		ServerPlayNetworking.send(player, new ControlStatePayload(drone.getId(), true));
-		player.sendMessage(Text.translatable("message.dronesinminecraft.control_start",
+		Link previous = CONTROLLED.get(player.getUuid());
+		if (previous != null && previous.craft != craft) {
+			previous.craft.clearController();
+		}
+
+		craft.setController(player);
+		CONTROLLED.put(player.getUuid(), new Link(craft));
+		refreshTickets(player, craft);
+		ServerPlayNetworking.send(player, new ControlStatePayload(craft.getId(), true));
+		player.sendMessage(Text.translatable(craft.getControlStartMessageKey(),
 			Text.keybind("key.dronesinminecraft.exit_drone")), true);
 		return true;
 	}
 
-	/** Stops whatever drone the player controls and tells their client to return the camera. */
+	/** Stops whatever craft the player controls and tells their client to return the camera. */
 	public static void stopControl(ServerPlayerEntity player, @Nullable Text reason, boolean silent) {
-		DroneEntity drone = CONTROLLED.remove(player.getUuid());
-		if (drone != null) {
-			drone.clearController();
+		Link link = CONTROLLED.remove(player.getUuid());
+		if (link != null) {
+			link.craft.clearController();
+			refreshPlayerTracking(player);
 		}
 		if (!silent) {
-			ServerPlayNetworking.send(player, new ControlStatePayload(drone != null ? drone.getId() : -1, false));
+			ServerPlayNetworking.send(player, new ControlStatePayload(link != null ? link.craft.getId() : -1, false));
 			if (reason != null) {
 				player.sendMessage(reason, true);
 			}
 		}
 	}
 
-	/** Called by the drone when it is removed/destroyed or loses its controller. */
-	public static void release(DroneEntity drone, @Nullable Text reason) {
-		UUID controller = drone.getControllerUuid();
+	/** Called by the craft when it is removed/destroyed or loses its controller. */
+	public static void release(RemoteControlledEntity craft, @Nullable Text reason) {
+		UUID controller = craft.getControllerUuid();
 		if (controller == null) {
 			return;
 		}
-		drone.clearController();
-		if (CONTROLLED.get(controller) == drone) {
+		craft.clearController();
+		Link link = CONTROLLED.get(controller);
+		if (link != null && link.craft == craft) {
 			CONTROLLED.remove(controller);
-			if (drone.getEntityWorld() instanceof ServerWorld world) {
+			if (craft.getEntityWorld() instanceof ServerWorld world) {
 				ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(controller);
 				if (player != null) {
-					ServerPlayNetworking.send(player, new ControlStatePayload(drone.getId(), false));
+					refreshPlayerTracking(player);
+					ServerPlayNetworking.send(player, new ControlStatePayload(craft.getId(), false));
 					if (reason != null) {
 						player.sendMessage(reason, true);
 					}
@@ -120,30 +165,82 @@ public final class DroneControlManager {
 	}
 
 	public static void handleInput(ServerPlayerEntity player, DroneInputPayload payload) {
-		DroneEntity drone = CONTROLLED.get(player.getUuid());
-		if (drone != null && !drone.isRemoved() && player.getUuid().equals(drone.getControllerUuid())) {
-			drone.applyInput(payload);
+		Link link = CONTROLLED.get(player.getUuid());
+		if (link != null && !link.craft.isRemoved() && player.getUuid().equals(link.craft.getControllerUuid())) {
+			link.craft.applyInput(payload);
 		}
 	}
 
-	/** Validates every control link once per server tick. */
+	/** Validates every control link once per server tick and keeps the craft's surroundings loaded. */
 	private static void tick(MinecraftServer server) {
 		if (CONTROLLED.isEmpty()) {
 			return;
 		}
-		double range = getMaxRange(server);
-		for (Map.Entry<UUID, DroneEntity> entry : List.copyOf(CONTROLLED.entrySet())) {
-			DroneEntity drone = entry.getValue();
+		for (Map.Entry<UUID, Link> entry : List.copyOf(CONTROLLED.entrySet())) {
+			Link link = entry.getValue();
+			RemoteControlledEntity craft = link.craft;
 			ServerPlayerEntity player = server.getPlayerManager().getPlayer(entry.getKey());
 			if (player == null) {
 				CONTROLLED.remove(entry.getKey());
-				drone.clearController();
-			} else if (drone.isRemoved()) {
+				craft.clearController();
+			} else if (craft.isRemoved()) {
 				stopControl(player, Text.translatable("message.dronesinminecraft.control_end"), false);
-			} else if (!player.isAlive() || player.isSpectator() || player.getEntityWorld() != drone.getEntityWorld()) {
+			} else if (!player.isAlive() || player.isSpectator() || player.getEntityWorld() != craft.getEntityWorld()) {
 				stopControl(player, Text.translatable("message.dronesinminecraft.control_end"), false);
-			} else if (player.squaredDistanceTo(drone) > range * range) {
+			} else if (player.squaredDistanceTo(craft) > craft.getMaxControlRange() * craft.getMaxControlRange()) {
 				stopControl(player, Text.translatable("message.dronesinminecraft.signal_lost"), false);
+			} else {
+				refreshTickets(player, craft);
+				// The body does not move, so the server never sends it movement packets that would reset this.
+				player.networkHandler.resetFloatingTicks();
+				long section = ChunkSectionPos.from(craft).asLong();
+				if (section != link.lastSection || craft.age % 20 == 0) {
+					link.lastSection = section;
+					refreshPlayerTracking(player);
+				}
+			}
+		}
+	}
+
+	private static void refreshTickets(ServerPlayerEntity player, RemoteControlledEntity craft) {
+		if (!(craft.getEntityWorld() instanceof ServerWorld world)) {
+			return;
+		}
+		int viewDistance = MathHelper.clamp(player.getViewDistance(), 2, world.getServer().getPlayerManager().getViewDistance());
+		var chunkManager = world.getChunkManager();
+		chunkManager.addTicket(ModChunkTickets.REMOTE_CRAFT, craft.getChunkPos(), ModChunkTickets.CRAFT_TICKET_RADIUS);
+		chunkManager.addTicket(ModChunkTickets.REMOTE_VIEW, craft.getChunkPos(), Math.min(viewDistance + 2, 32));
+	}
+
+	/** Re-runs the entity tracking checks of every entity for this player (uses the watch target). */
+	private static void refreshPlayerTracking(ServerPlayerEntity player) {
+		player.getEntityWorld().getChunkManager().updatePosition(player);
+	}
+
+	/**
+	 * Called after {@code PlayerManager.sendToAround}: pilots whose <em>craft</em> is within range of the sound /
+	 * effect, but whose body is not, receive the packet too.
+	 */
+	public static void forwardToPilots(MinecraftServer server, @Nullable PlayerEntity except, double x, double y, double z,
+									   double distance, RegistryKey<World> worldKey, Packet<?> packet) {
+		if (CONTROLLED.isEmpty()) {
+			return;
+		}
+		double distanceSq = distance * distance;
+		for (Map.Entry<UUID, Link> entry : CONTROLLED.entrySet()) {
+			RemoteControlledEntity craft = entry.getValue().craft;
+			if (craft.isRemoved() || craft.getEntityWorld().getRegistryKey() != worldKey) {
+				continue;
+			}
+			ServerPlayerEntity player = server.getPlayerManager().getPlayer(entry.getKey());
+			if (player == null || player == except || player.getEntityWorld().getRegistryKey() != worldKey) {
+				continue;
+			}
+			if (player.squaredDistanceTo(x, y, z) < distanceSq) {
+				continue; // already sent by vanilla
+			}
+			if (craft.squaredDistanceTo(x, y, z) < distanceSq) {
+				player.networkHandler.sendPacket(packet);
 			}
 		}
 	}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "III",
+    "IDI",
+    "BBB"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "D": "minecraft:dispenser",
+    "B": "minecraft:iron_block"
+  },
+  "result": {
+    "id": "dronesinminecraft:pvo",
+    "count": 1
+  }
+}
