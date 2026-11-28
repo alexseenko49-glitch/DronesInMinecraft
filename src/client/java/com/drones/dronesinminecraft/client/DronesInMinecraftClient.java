@@ -1,9 +1,18 @@
 package com.drones.dronesinminecraft.client;
 
+import com.drones.dronesinminecraft.client.control.DroneClientController;
+import com.drones.dronesinminecraft.client.render.DroneEntityModel;
+import com.drones.dronesinminecraft.client.render.DroneEntityRenderer;
+import com.drones.dronesinminecraft.registry.ModEntities;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry;
+import net.minecraft.client.render.entity.EntityRendererFactories;
 
 public class DronesInMinecraftClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
+		EntityModelLayerRegistry.registerModelLayer(DroneEntityModel.LAYER, DroneEntityModel::getTexturedModelData);
+		EntityRendererFactories.register(ModEntities.DRONE, DroneEntityRenderer::new);
+		DroneClientController.init();
 	}
 }

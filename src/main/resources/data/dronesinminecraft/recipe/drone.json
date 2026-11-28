@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "BTB"
+  ],
+  "key": {
+    "B": "minecraft:iron_block",
+    "T": "minecraft:tnt"
+  },
+  "result": {
+    "id": "dronesinminecraft:drone",
+    "count": 1
+  }
+}

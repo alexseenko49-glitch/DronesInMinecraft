@@ -4,18 +4,30 @@
   "version": "${version}",
   "name": "Drones in Minecraft",
   "description": "Управляемые дроны-камикадзе с пультом.",
-  "authors": ["alexseenko49-glitch"],
+  "authors": [
+    "alexseenko49-glitch"
+  ],
   "license": "MIT",
   "icon": "assets/dronesinminecraft/icon.png",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.drones.dronesinminecraft.DronesInMinecraft"],
-    "client": ["com.drones.dronesinminecraft.client.DronesInMinecraftClient"]
+    "main": [
+      "com.drones.dronesinminecraft.DronesInMinecraft"
+    ],
+    "client": [
+      "com.drones.dronesinminecraft.client.DronesInMinecraftClient"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.17.0",
     "minecraft": "~1.21.11",
     "java": ">=21",
     "fabric-api": "*"
-  }
+  },
+  "mixins": [
+    {
+      "config": "dronesinminecraft.client.mixins.json",
+      "environment": "client"
+    }
+  ]
 }

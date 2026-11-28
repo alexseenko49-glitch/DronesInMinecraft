@@ -1,0 +1,19 @@
+{
+  "item.dronesinminecraft.drone": "Drone",
+  "item.dronesinminecraft.drone_remote": "Drone Remote",
+  "entity.dronesinminecraft.drone": "Drone",
+  "key.dronesinminecraft.exit_drone": "Exit drone camera",
+  "key.category.dronesinminecraft.drones": "Drones",
+  "tooltip.dronesinminecraft.linked": "Linked to a drone",
+  "tooltip.dronesinminecraft.not_linked": "Not linked",
+  "tooltip.dronesinminecraft.remote_hint": "Right-click a drone to link, right-click in the air to fly",
+  "message.dronesinminecraft.linked": "Drone linked",
+  "message.dronesinminecraft.control_start": "Flying the drone. Press %s to exit, attack to detonate",
+  "message.dronesinminecraft.control_end": "Back to your own camera",
+  "message.dronesinminecraft.no_drone": "No drone: link one or carry a drone",
+  "message.dronesinminecraft.out_of_range": "Out of range (max %s blocks)",
+  "message.dronesinminecraft.signal_lost": "Signal lost: the drone is out of range",
+  "message.dronesinminecraft.drone_busy": "Someone else is flying this drone",
+  "message.dronesinminecraft.no_room": "No room to launch the drone",
+  "message.dronesinminecraft.drone_destroyed": "Drone destroyed"
+}

@@ -1,0 +1,19 @@
+{
+  "item.dronesinminecraft.drone": "Дрон",
+  "item.dronesinminecraft.drone_remote": "Пульт дрона",
+  "entity.dronesinminecraft.drone": "Дрон",
+  "key.dronesinminecraft.exit_drone": "Выйти из камеры дрона",
+  "key.category.dronesinminecraft.drones": "Дроны",
+  "tooltip.dronesinminecraft.linked": "Привязан к дрону",
+  "tooltip.dronesinminecraft.not_linked": "Не привязан",
+  "tooltip.dronesinminecraft.remote_hint": "ПКМ по дрону — привязать, ПКМ в воздух — управлять",
+  "message.dronesinminecraft.linked": "Дрон привязан",
+  "message.dronesinminecraft.control_start": "Управление дроном. %s — выйти, атака — подорвать",
+  "message.dronesinminecraft.control_end": "Возврат к своей камере",
+  "message.dronesinminecraft.no_drone": "Нет дрона: привяжите дрон или возьмите его с собой",
+  "message.dronesinminecraft.out_of_range": "Вне зоны действия (макс. %s блоков)",
+  "message.dronesinminecraft.signal_lost": "Связь потеряна: дрон слишком далеко",
+  "message.dronesinminecraft.drone_busy": "Этим дроном уже управляет другой игрок",
+  "message.dronesinminecraft.no_room": "Нет места для запуска дрона",
+  "message.dronesinminecraft.drone_destroyed": "Дрон уничтожен"
+}
