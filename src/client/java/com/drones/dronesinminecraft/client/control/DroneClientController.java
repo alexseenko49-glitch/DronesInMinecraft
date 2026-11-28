@@ -13,11 +13,15 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.chunk.ChunkStatus;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -44,6 +48,13 @@ public final class DroneClientController {
 	private static RemoteControlledEntity drone;
 	private static int waitTicks;
 	private static boolean detonateRequested;
+	/**
+	 * After leaving the craft camera the chunk under the body may not have been re-sent yet. Without
+	 * blocks under it the client player would fall through the void, so it stays frozen until its chunk
+	 * arrives (at most this many ticks).
+	 */
+	private static final int SETTLE_MAX_TICKS = 200;
+	private static int settleTicks;
 
 	private DroneClientController() {
 	}
@@ -60,7 +71,10 @@ public final class DroneClientController {
 			}
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(DroneClientController::tick);
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			reset();
+			settleTicks = 0;
+		});
 	}
 
 	/** True while the local player is piloting a drone (also while waiting for the drone entity). */
@@ -78,6 +92,30 @@ public final class DroneClientController {
 	public static boolean isOnTurret() {
 		MinecraftClient client = MinecraftClient.getInstance();
 		return !isControlling() && client.player != null && client.player.getVehicle() instanceof PvoEntity;
+	}
+
+	/**
+	 * Called at the start of every local player tick: true means the body must not move this tick
+	 * (it is frozen while piloting, and after piloting until the chunk under it is loaded again).
+	 */
+	public static boolean shouldFreezeBody(ClientPlayerEntity player) {
+		if (isControlling()) {
+			return true;
+		}
+		if (settleTicks <= 0) {
+			return false;
+		}
+		if (MinecraftClient.getInstance().world == null) {
+			return false;
+		}
+		ChunkPos pos = player.getChunkPos();
+		boolean loaded = MinecraftClient.getInstance().world.getChunkManager().getChunk(pos.x, pos.z, ChunkStatus.FULL, false) != null;
+		if (loaded || player.hasVehicle()) {
+			settleTicks = 0;
+			return false;
+		}
+		settleTicks--;
+		return true;
 	}
 
 	/** Called from the attack-key mixin: left click while flying detonates the drone. */
@@ -105,7 +143,13 @@ public final class DroneClientController {
 		if (client.player != null && client.getCameraEntity() != client.player) {
 			client.setCameraEntity(client.player);
 		}
+		boolean wasControlling = isControlling();
 		reset();
+		if (wasControlling && client.player != null) {
+			client.player.setVelocity(Vec3d.ZERO);
+			client.player.fallDistance = 0.0;
+			settleTicks = SETTLE_MAX_TICKS;
+		}
 	}
 
 	private static void reset() {
