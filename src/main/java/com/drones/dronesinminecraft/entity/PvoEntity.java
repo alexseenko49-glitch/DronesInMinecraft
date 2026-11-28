@@ -199,8 +199,10 @@ public class PvoEntity extends Entity {
 		if (craft.isRemoved() || !craft.isAlive() || craft.getEntityWorld() != this.getEntityWorld()) {
 			return false;
 		}
-		if (!craft.isControlled() && craft.isOnGround()) {
-			return false; // parked crafts are not a threat
+		// Parked or slowly settling crafts are not a threat: only piloted ones, or
+		// ones still flying fast after losing their pilot (e.g. a gliding Shahed).
+		if (!craft.isControlled() && (craft.isOnGround() || craft.getVelocity().lengthSquared() < 0.25)) {
+			return false;
 		}
 		Vec3d pivot = this.getBarrelPivot();
 		Vec3d center = craft.getBoundingBox().getCenter();
