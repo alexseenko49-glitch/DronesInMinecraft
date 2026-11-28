@@ -41,7 +41,7 @@ public class RadarBlock extends HorizontalFacingBlock implements BlockEntityProv
 	@Override
 	@Nullable
 	public BlockState getPlacementState(ItemPlacementContext context) {
-		return this.getDefaultState().with(FACING, context.getPlayerLookDirection().getOpposite());
+		return this.getDefaultState().with(FACING, context.getHorizontalPlayerFacing().getOpposite());
 	}
 
 	@Override
